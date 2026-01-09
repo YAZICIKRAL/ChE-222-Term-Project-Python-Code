@@ -1,0 +1,92 @@
+import numpy as np
+import pandas as pd
+
+# ==========================================
+# 1. PARAMETERS 
+# ==========================================
+Q_m3h = 200.0                # Flow rate (m^3/h)
+Q = Q_m3h / 3600.0           # Flow rate (m^3/s)
+L = 2000.0                   # Pipeline length (m)
+rho = 998.2                  # Density (kg/m^3)
+mu = 1.002e-3                # Viscosity (Pa.s)
+g = 9.81                     # Gravity (m/s^2)
+
+# Total Fittings Loss Coefficients
+# 1x180 (1.5) + 5x90 (0.9) + 3x45 (0.4) + 20xUnion (0.08) + 3xGate (0.2)
+K_total = 9.4
+
+# ==========================================
+# 2. TABLE DATA INPUTS
+# ==========================================
+# Different Materials and Roughness Values (epsilon)
+epsilon_dict = {
+    'Smooth (Plastic)': 0.0,
+    'Drawn Tubing': 1.5e-6,
+    'Commercial Steel': 4.5e-5,  # Project Standard
+    'Cast Iron': 2.6e-4
+}
+
+# Standard Pipe Diameters (Inches)
+std_diameters_inch = [6, 8, 10, 12]
+
+# ==========================================
+# 3. CALCULATIONS AND TABLE GENERATION
+# ==========================================
+results = []
+
+for name, eps in epsilon_dict.items():
+    for d_inch in std_diameters_inch:
+        # Diameter Conversion (Inch to Meter)
+        d_m = d_inch * 0.0254
+        
+        # Velocity and Reynolds Number
+        A = np.pi * (d_m**2) / 4
+        v = Q / A
+        Re = (rho * v * d_m) / mu
+        
+        # Friction Factor (f) Calculation
+        if eps == 0:
+            # Smooth turbulent flow approximation
+            f = 0.316 / (Re**0.25) if Re < 1e5 else 0.184 / (Re**0.2)
+        else:
+            # Swamee-Jain Approximation for Colebrook Equation
+            term1 = eps / (3.7 * d_m)
+            term2 = 5.74 / (Re**0.9)
+            f = 0.25 / (np.log10(term1 + term2))**2
+            
+        # Head Losses (Major and Minor)
+        h_major = f * (L / d_m) * (v**2 / (2 * g))
+        h_minor = K_total * (v**2 / (2 * g))
+        
+        # Add to List (Columns: epsilon, diameter, velocity, f, h_major, h_minor)
+        results.append({
+            'Material': name,
+            'epsilon (m)': eps,
+            'Diameter (inch)': d_inch,
+            'Diameter (m)': d_m,
+            'Velocity (m/s)': v,
+            'Friction Factor': f,
+            'h_major (m)': h_major,
+            'h_minor (m)': h_minor
+        })
+
+# Create DataFrame
+df = pd.DataFrame(results)
+
+# ==========================================
+# 4. PRINT RESULTS
+# ==========================================
+# Format the table for better readability
+pd.options.display.float_format = '{:.5f}'.format
+
+print("="*100)
+print("DETAILED HYDRAULIC CALCULATION TABLE")
+print("="*100)
+print(df.to_string(index=False))
+
+# Summary View for Commercial Steel (Project Standard) Only
+print("\n" + "="*100)
+print("CHECK: COMMERCIAL STEEL (PROJECT STANDARD)")
+print("="*100)
+project_results = df[df['Material'] == 'Commercial Steel']
+print(project_results[['Diameter (inch)', 'Velocity (m/s)', 'h_major (m)', 'h_minor (m)']].to_string(index=False))
